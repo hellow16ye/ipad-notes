@@ -181,11 +181,12 @@ function drawGuide(){let c=ctx(guide),w=wrap.clientWidth,h=wrap.clientHeight,p=p
 }
 function hexAlpha(hex,a){let v=hex.replace('#','');if(v.length===3)v=v.split('').map(x=>x+x).join('');let n=parseInt(v,16);return `rgba(${n>>16},${(n>>8)&255},${n&255},${a})`}
 function drawStrokes(){let c=ctx(ink),w=wrap.clientWidth,h=wrap.clientHeight;c.clearRect(0,0,w,h);(page().strokes||[]).forEach(s=>drawStroke(c,s))}
-function drawStroke(c,s){if(!s.points||!s.points.length)return;c.save();c.lineCap='round';c.lineJoin='round';c.globalAlpha=s.opacity??1;c.strokeStyle=s.color;c.fillStyle=s.color;
- if(s.tool==='highlighter'){c.globalAlpha=(s.opacity??1)*.28;c.lineWidth=s.size*3.4}
+function strokeAlpha(s){return s.tool==='highlighter'?(s.opacity??1)*.32:(s.opacity??1)}
+function drawStroke(c,s){if(!s.points||!s.points.length)return;let isHl=s.tool==='highlighter';c.save();c.lineCap=isHl?'butt':'round';c.lineJoin=isHl?'miter':'round';if(isHl)c.miterLimit=2;c.globalAlpha=strokeAlpha(s);c.strokeStyle=s.color;c.fillStyle=s.color;
+ if(isHl){c.lineWidth=s.size*3.6}
  else if(s.tool==='eraser'){c.globalCompositeOperation='destination-out';c.globalAlpha=1;c.lineWidth=s.size*3}
  else{c.lineWidth=s.size*(s.tool==='pencil'?1.2:1)}
- if(s.points.length===1){let p=s.points[0];c.beginPath();c.arc(p.x,p.y,Math.max(1,c.lineWidth/2),0,Math.PI*2);c.fill()}
+ if(s.points.length===1){let p=s.points[0];if(isHl){let lw=c.lineWidth;c.fillRect(p.x-lw/2,p.y-lw/2,lw,lw)}else{c.beginPath();c.arc(p.x,p.y,Math.max(1,c.lineWidth/2),0,Math.PI*2);c.fill()}}
  else{c.beginPath();c.moveTo(s.points[0].x,s.points[0].y);for(let i=1;i<s.points.length-1;i++){let p=s.points[i],n=s.points[i+1];c.quadraticCurveTo(p.x,p.y,(p.x+n.x)/2,(p.y+n.y)/2)}let last=s.points[s.points.length-1];c.lineTo(last.x,last.y);c.stroke()}
  if(s.tool==='pencil'){c.globalCompositeOperation='source-over';c.globalAlpha=.13;c.lineWidth=Math.max(1,s.size*.5);c.setLineDash([1,3]);c.stroke()}
  c.restore()}
@@ -242,9 +243,11 @@ function restoreStrokes(v){page().strokes=JSON.parse(v);drawStrokes();scheduleSa
 function undo(){if(!undoStack.length)return;redoStack.push(JSON.stringify(page().strokes));restoreStrokes(undoStack.pop())}
 function redo(){if(!redoStack.length)return;undoStack.push(JSON.stringify(page().strokes));restoreStrokes(redoStack.pop())}
 function point(e){let r=ink.getBoundingClientRect();return{x:e.clientX-r.left,y:e.clientY-r.top,p:e.pressure||.5,t:Date.now()}}
-function down(e){if(e.pointerType==='mouse'&&e.button!==0)return;e.preventDefault();ink.setPointerCapture(e.pointerId);pushUndo();active=true;let p=point(e);currentStroke={tool,color,size:size*(tool==='pen'&&e.pointerType==='pen'?(0.55+p.p):1),opacity:tool==='highlighter'?opacity*.75:opacity,points:[p]};page().strokes.push(currentStroke);drawStrokes()}
-function move(e){if(!active||!currentStroke)return;e.preventDefault();let p=point(e),pts=currentStroke.points,last=pts[pts.length-1];if(Math.hypot(p.x-last.x,p.y-last.y)<.45)return;pts.push(p);let c=ctx(ink);drawStroke(c,currentStroke)}
-function up(){if(!active)return;active=false;currentStroke=null;scheduleSave()}
+let hlRafPending=false;
+function scheduleLiveRedraw(){if(hlRafPending)return;hlRafPending=true;requestAnimationFrame(()=>{hlRafPending=false;if(page())drawStrokes()})}
+function down(e){if(e.pointerType==='mouse'&&e.button!==0)return;e.preventDefault();try{ink.setPointerCapture(e.pointerId)}catch(_){}pushUndo();active=true;let p=point(e);currentStroke={tool,color,size:size*(tool==='pen'&&e.pointerType==='pen'?(0.55+p.p):1),opacity,points:[p]};page().strokes.push(currentStroke);drawStrokes()}
+function move(e){if(!active||!currentStroke)return;e.preventDefault();let p=point(e),pts=currentStroke.points,last=pts[pts.length-1];if(Math.hypot(p.x-last.x,p.y-last.y)<.45)return;pts.push(p);scheduleLiveRedraw()}
+function up(){if(!active)return;active=false;currentStroke=null;drawStrokes();scheduleSave()}
 function scheduleSave(){clearTimeout(saveTimer);saveTimer=setTimeout(persist,250)}
 function setTool(t){tool=t;document.querySelectorAll('[data-tool]').forEach(b=>b.classList.toggle('active',b.dataset.tool===t));ink.style.cursor=t==='eraser'?'cell':'crosshair'}
 
